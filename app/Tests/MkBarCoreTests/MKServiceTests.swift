@@ -17,7 +17,7 @@ struct MKServiceTests {
         let command = try #require(commands.first)
         #expect(command.executable.path == mkPath)
         #expect(command.arguments == ["report", "--json"])
-        #expect(command.timeout == 90)
+        #expect(command.timeout == 240)
     }
 
     @Test func previewCleanRunsCleanJSON() async throws {

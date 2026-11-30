@@ -36,7 +36,10 @@ public struct MKService: Sendable {
     }
 
     public func loadReport() async throws -> Report {
-        try await execute(arguments: ["report", "--json"], timeout: 90)
+        // A cold real-home report measured 133.86 s on this Mac (37.44 s warm).
+        // Keep a bounded deadline with headroom for cold caches; cleanup
+        // deadlines stay unchanged and a genuine hang still terminates.
+        try await execute(arguments: ["report", "--json"], timeout: 240)
     }
 
     public func previewClean() async throws -> CleanResult {
