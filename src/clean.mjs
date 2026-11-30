@@ -60,6 +60,7 @@ function installerEligible(rule, file, info, now) {
   if (
     info.size !== file.bytes ||
     info.mtimeMs !== file.mtimeMs ||
+    info.ctimeMs !== file.ctimeMs ||
     (file.dev !== undefined && info.dev !== file.dev) ||
     (file.ino !== undefined && info.ino !== file.ino)
   ) {

@@ -61,6 +61,7 @@ export async function findInstallers({
       relative: path.posix.join(rule.paths[0], name),
       bytes: info.size,
       mtimeMs: info.mtimeMs,
+      ctimeMs: info.ctimeMs,
       dev: info.dev,
       ino: info.ino,
       ageDays: Math.floor(ageMs / DAY_MS),
