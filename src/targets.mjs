@@ -1,24 +1,54 @@
-import { stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { parseDuKilobytes } from "./bytes.mjs";
 import { run as defaultRun } from "./exec.mjs";
 import { resolveRulePath } from "./guard.mjs";
 
-export async function pathExists(target) {
+/**
+ * Inspect a target without following a final symlink. A genuinely absent
+ * target is not an error; EACCES/EIO/ELOOP/etc. are unverifiable and must be
+ * surfaced rather than reported as zero or missing.
+ */
+export async function inspectTarget(target, { fileSystem = { lstat } } = {}) {
   try {
-    await stat(target);
-    return true;
-  } catch {
-    return false;
+    const info = await fileSystem.lstat(target);
+    return { present: true, info };
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+      return { present: false, info: null };
+    }
+    throw new Error(
+      `could not inspect ${target}: ${error?.code ?? error?.message ?? "unknown error"}`
+    );
   }
 }
 
-/** Bytes used by one file or directory, or 0 when it is missing. */
-export async function measureBytes(target, { runCmd = defaultRun } = {}) {
-  if (!(await pathExists(target))) {
+export async function pathExists(target) {
+  return (await inspectTarget(target)).present;
+}
+
+/** Bytes used by one file or directory, or 0 when it is genuinely missing. */
+export async function measureBytes(
+  target,
+  { runCmd = defaultRun, fileSystem = { lstat } } = {}
+) {
+  const state = await inspectTarget(target, { fileSystem });
+  if (!state.present) {
     return 0;
   }
   const result = await runCmd("du", ["-sk", target]);
-  return result.ok ? parseDuKilobytes(result.stdout) : 0;
+  if (!result.ok) {
+    // A target can disappear between lstat and du. Only that case is zero;
+    // any other du failure leaves size unverified and aborts the rule.
+    const after = await inspectTarget(target, { fileSystem });
+    if (!after.present) {
+      return 0;
+    }
+    const detail = (result.stderr ?? "").trim();
+    throw new Error(
+      `could not measure ${target}: ${detail || `du exited ${result.code ?? "unknown"}`}`
+    );
+  }
+  return parseDuKilobytes(result.stdout);
 }
 
 export function ruleTargets(home, rule) {

@@ -19,7 +19,7 @@ is enough, no Xcode.
 ## Status
 
 - Engine complete and working: `report`, `clean`, `startup`, `rules`,
-  `schedule`. 31 rules; 83 Node tests passing.
+  `schedule`. 31 rules; 102 Node tests passing.
 - `mk report --json` and `mk clean --json` carry `schemaVersion: 1`;
   `test/report-json.test.mjs` pins the consumer contract. The pin is now the
   literal `1`, not just `JSON_SCHEMA_VERSION` echoing itself, and clean stdout
@@ -65,7 +65,7 @@ is enough, no Xcode.
 Verify before changing anything:
 
 ```bash
-node --test test/*.test.mjs                  # must stay 83/83 or grow
+node --test test/*.test.mjs                  # must stay 102/102 or grow
 node bin/mk.mjs report             # real, read-only output
 node bin/mk.mjs clean              # dry run, nothing deleted
 swift test --package-path app      # must stay 123/123 or grow
@@ -87,7 +87,7 @@ make app                           # hand-built bundle; open dist/MachineKeeper.
 | `src/schedule.mjs` | monthly launchd report (never cleans) |
 | `policy.json` | shared never-touch policy for the CLI guard and Explore |
 | `rules.default.json` | the allowlist; rules are data, not code |
-| `test/` | 83 Node tests; temp homes only, no real-home writes |
+| `test/` | 102 Node tests; temp homes only, no real-home writes |
 | `test/report-json.test.mjs` | contract test: pins the literal `schemaVersion` and the report/clean `--json` shapes |
 | `app/` | SwiftPM package: `MkBar` menu-bar executable, `MkBarCore` logic, Swift tests |
 | `app/README.md` | app architecture, state model, safety, and design narration |
@@ -156,12 +156,12 @@ duplicated as ordinary gaps below.
    window is not prevented; the documented assumption is no concurrent attacker
    with write access to the home. Explore has its own analogous final-check/
    `trashItem` race, documented separately.
-2. **Command rules inherit the tool environment/config.** `PIP_CACHE_DIR`,
-   `UV_CACHE_DIR`, `GOMODCACHE`, `.npmrc` cache settings, and similar can
-   redirect an external tool outside the declared paths. The shipped commands
-   were reviewed against defaults, but a custom environment is outside the
-   cleanup allowlist guarantee. The CLI also exits 0 on a per-rule clean error;
-   the JSON carries it.
+2. **Custom command rules inherit the tool environment/config.** The shipped
+   registry no longer uses command rules for caches: those are direct,
+   target-scoped deletions, so `MK_HOME`/ambient cache variables no longer
+   redirect them. User-supplied command rules still run with the ambient tool
+   environment and can be redirected outside declared paths. The CLI also
+   exits 0 on a per-rule clean error; the JSON carries it.
 
 ## Known gaps
 

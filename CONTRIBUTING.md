@@ -29,9 +29,12 @@ Rules that must never be added:
 If an app owns the cache, set `"app": "App Name"`. The cleaner skips that rule
 while the app is running.
 
-If a tool has a first-party cache command, use `"kind": "command"` and name it.
-Tool-aware cleanup is safer than deleting a cache directory from under a
-program that expects its index to exist.
+Prefer a target-scoped `"kind": "delete"` rule for a shipped cache: preview and
+removal then cover exactly the same home-relative paths. Do not add a
+first-party cache command to the shipped registry merely because the tool has
+one; ambient HOME, cache variables, and tool config can redirect it outside the
+declared target. `"kind": "command"` remains available for careful custom
+rules, but is not the default for shipped caches.
 
 ## Testing
 

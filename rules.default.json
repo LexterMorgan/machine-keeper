@@ -4,15 +4,9 @@
     {
       "id": "npm-cache",
       "title": "npm cache",
-      "kind": "command",
+      "kind": "delete",
       "paths": [
         ".npm/_cacache"
-      ],
-      "command": [
-        "npm",
-        "cache",
-        "clean",
-        "--force"
       ],
       "risk": "rebuild",
       "reclaim": "Packages are re-downloaded on demand."
@@ -30,15 +24,10 @@
     {
       "id": "uv-cache",
       "title": "uv cache",
-      "kind": "command",
+      "kind": "delete",
       "paths": [
         ".cache/uv",
         "Library/Caches/uv"
-      ],
-      "command": [
-        "uv",
-        "cache",
-        "clean"
       ],
       "risk": "rebuild",
       "reclaim": "Python wheels are re-downloaded."
@@ -46,34 +35,22 @@
     {
       "id": "pip-cache",
       "title": "pip cache",
-      "kind": "command",
+      "kind": "delete",
       "paths": [
         "Library/Caches/pip"
-      ],
-      "command": [
-        "python3",
-        "-m",
-        "pip",
-        "cache",
-        "purge"
       ],
       "risk": "rebuild",
       "reclaim": "Python wheels are re-downloaded."
     },
     {
       "id": "pnpm-store",
-      "title": "pnpm store",
-      "kind": "command",
+      "title": "pnpm store cache",
+      "kind": "delete",
       "paths": [
         "Library/pnpm/store"
       ],
-      "command": [
-        "pnpm",
-        "store",
-        "prune"
-      ],
       "risk": "rebuild",
-      "reclaim": "Unreferenced packages are pruned; others re-download."
+      "reclaim": "Cached package contents; packages are re-downloaded or reinstalled."
     },
     {
       "id": "playwright-browsers",
@@ -198,15 +175,10 @@
     {
       "id": "go-cache",
       "title": "Go build and module cache",
-      "kind": "command",
+      "kind": "delete",
       "paths": [
         "Library/Caches/go-build",
         "go/pkg/mod"
-      ],
-      "command": [
-        "go",
-        "clean",
-        "-modcache"
       ],
       "risk": "rebuild",
       "reclaim": "Go re-downloads modules and rebuilds packages."

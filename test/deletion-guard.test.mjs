@@ -242,31 +242,47 @@ test("the actual home is resolved when home is reached through a symlink", async
   }
 });
 
-test("a target resolving to exactly the home parent is refused", async () => {
-  const home = await makeHome();
-  try {
-    await assert.rejects(
-      assertDeletable(home, path.dirname(home)),
-      /escapes home/
-    );
+async function makeExactParentFixture() {
+  // One unique container per invocation: home and its sibling sentinel live
+  // together, so concurrent runs cannot see or clean each other's files.
+  const container = await mkdtemp(path.join(os.tmpdir(), "mk-guard-exact-parent-"));
+  const home = path.join(container, "home");
+  const parentSentinel = path.join(container, "parent-sentinel");
+  await mkdir(home);
+  await writeFile(parentSentinel, Buffer.alloc(16));
+  await symlink(container, path.join(home, "ParentLink"), "dir");
+  return { container, home, parentSentinel };
+}
 
-    const parentSentinel = path.join(path.dirname(home), "parent-sentinel");
-    await writeFile(parentSentinel, Buffer.alloc(16));
-    await symlink(path.dirname(home), path.join(home, "ParentLink"), "dir");
-    const calls = [];
-    const result = await clean({
-      home,
-      rules: [rule({ paths: ["ParentLink"] })],
-      dryRun: false,
-      measure: async () => 1,
-      remove: async (...args) => calls.push(args),
-    });
-    assert.equal(result.results[0].status, "error");
-    assert.match(result.results[0].error, /escapes home/);
-    assert.equal(calls.length, 0);
-    assert.equal(await exists(parentSentinel), true);
-    await rm(parentSentinel, { force: true });
+test("exact-home-parent refusal is isolated and safe under concurrency", async () => {
+  const fixtures = [];
+  try {
+    // Build sequentially so a failure creating the second fixture still leaves
+    // the first in the cleanup list.
+    fixtures.push(await makeExactParentFixture());
+    fixtures.push(await makeExactParentFixture());
+
+    await Promise.all(
+      fixtures.map(async ({ home, parentSentinel }) => {
+        await assert.rejects(assertDeletable(home, path.dirname(home)), /escapes home/);
+
+        const calls = [];
+        const result = await clean({
+          home,
+          rules: [rule({ paths: ["ParentLink"] })],
+          dryRun: false,
+          measure: async () => 1,
+          remove: async (...args) => calls.push(args),
+        });
+        assert.equal(result.results[0].status, "error");
+        assert.match(result.results[0].error, /escapes home/);
+        assert.equal(calls.length, 0);
+        assert.equal(await exists(parentSentinel), true);
+      })
+    );
   } finally {
-    await rm(home, { recursive: true, force: true });
+    await Promise.all(
+      fixtures.map(({ container }) => rm(container, { recursive: true, force: true }))
+    );
   }
 });

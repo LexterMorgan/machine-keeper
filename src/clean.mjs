@@ -1,23 +1,72 @@
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import { run as defaultRun } from "./exec.mjs";
 import { assertDeletable } from "./guard.mjs";
 import { findInstallers } from "./installers.mjs";
 import { JSON_SCHEMA_VERSION } from "./schema.mjs";
 import {
+  inspectTarget as defaultInspectTarget,
   isAppRunning,
   measureBytes,
-  pathExists,
   ruleTargets,
 } from "./targets.mjs";
 
 const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 2 };
+const DAY_MS = 86_400_000;
+
+function contextualError(action, target, error) {
+  const message = error?.message ?? String(error);
+  if (message.includes(target)) {
+    return error;
+  }
+  return new Error(`could not ${action} ${target}: ${message}`);
+}
+
+async function inspectWithContext(inspectTarget, target) {
+  try {
+    return await inspectTarget(target);
+  } catch (error) {
+    throw contextualError("inspect", target, error);
+  }
+}
+
+async function measureWithContext(measure, target, runCmd) {
+  try {
+    return await measure(target, { runCmd });
+  } catch (error) {
+    throw contextualError("measure", target, error);
+  }
+}
 
 async function sumTargets(targets, measure, runCmd) {
   let total = 0;
   for (const target of targets) {
-    total += await measure(target.absolute, { runCmd });
+    total += await measureWithContext(measure, target.absolute, runCmd);
   }
   return total;
+}
+
+function installerEligible(rule, file, info, now) {
+  if (!info?.isFile() || info.isSymbolicLink()) {
+    return false;
+  }
+  const extensions = (rule.extensions ?? []).map((value) => value.toLowerCase());
+  const extension = path.extname(file.absolute).toLowerCase();
+  if (!extensions.includes(extension)) {
+    return false;
+  }
+  // Discovery captured these; a changed entry must not be removed using stale
+  // eligibility (age/size/type) from the scan.
+  if (
+    info.size !== file.bytes ||
+    info.mtimeMs !== file.mtimeMs ||
+    (file.dev !== undefined && info.dev !== file.dev) ||
+    (file.ino !== undefined && info.ino !== file.ino)
+  ) {
+    return false;
+  }
+  const ageMs = now.getTime() - info.mtimeMs;
+  return ageMs >= (rule.days ?? 30) * DAY_MS;
 }
 
 /**
@@ -27,6 +76,11 @@ async function sumTargets(targets, measure, runCmd) {
  * opt-in rule stays out until included, and a failure on one rule never stops
  * the rest. Sizes are measured for skipped rules too, so a dry run shows what
  * is blocked rather than just hiding it.
+ *
+ * Target lookup is strict: absent is not an error, but permission/I/O/other
+ * lookup failures abort that rule before any destructive action. Every present
+ * target is validated before the command/removal phase and rechecked
+ * immediately before each removal.
  */
 export async function clean({
   home,
@@ -38,6 +92,8 @@ export async function clean({
   appRunning = isAppRunning,
   remove = (target, options) => rm(target, options),
   measure = measureBytes,
+  inspectTarget = defaultInspectTarget,
+  beforeRemove = async () => {},
 }) {
   const results = [];
 
@@ -46,13 +102,47 @@ export async function clean({
 
     try {
       const isInstallers = rule.kind === "installers";
-      const targets = isInstallers ? [] : ruleTargets(home, rule);
-      const files = isInstallers
-        ? await findInstallers({ home, rule, now: now() })
-        : [];
-      const before = isInstallers
-        ? files.reduce((sum, file) => sum + file.bytes, 0)
-        : await sumTargets(targets, measure, runCmd);
+      const nowDate = now();
+      let before = 0;
+      let targets = [];
+      let presentTargets = [];
+      let files = [];
+
+      if (isInstallers) {
+        files = await findInstallers({ home, rule, now: nowDate });
+        before = files.reduce((sum, file) => sum + file.bytes, 0);
+      } else {
+        targets = ruleTargets(home, rule);
+        for (const target of targets) {
+          const state = await inspectWithContext(inspectTarget, target.absolute);
+          if (!state.present) {
+            continue;
+          }
+          presentTargets.push(target);
+        }
+        for (const target of presentTargets) {
+          before += await measureWithContext(measure, target.absolute, runCmd);
+        }
+      }
+
+      if (isInstallers && files.length > 0) {
+        // This is read-only and must happen before a dry-run preview or an
+        // opt-in/app skip: a redirected Downloads entry is not previewable as
+        // reclaimable and must never become a would-remove row.
+        for (const file of files) {
+          await assertDeletable(home, path.dirname(file.absolute));
+        }
+      }
+
+      // No destructive action yet: validate every present target before an
+      // early exit or preview. A missing alternate stays absent; an
+      // unverifiable/protected one aborts the rule and leaves siblings
+      // untouched.
+      if (!isInstallers) {
+        for (const target of presentTargets) {
+          await assertDeletable(home, target.absolute);
+        }
+      }
 
       if (rule.optIn && !includeOptIn) {
         results.push({ ...base, bytes: before, status: "opt-in-skipped" });
@@ -62,7 +152,8 @@ export async function clean({
         results.push({ ...base, bytes: before, status: "skipped-app-running" });
         continue;
       }
-      if (before === 0) {
+      const hasCandidates = isInstallers ? files.length > 0 : before > 0;
+      if (!hasCandidates) {
         results.push({ ...base, status: "missing" });
         continue;
       }
@@ -72,40 +163,39 @@ export async function clean({
       }
 
       if (isInstallers) {
-        // Each installer is a separate file; validate every one before any
-        // removal so a redirected directory cannot delete a partial set.
+        const eligible = [];
         for (const file of files) {
-          await assertDeletable(home, file.absolute);
-        }
-        let removed = 0;
-        for (const file of files) {
-          // Re-check immediately before each file removal; a directory can be
-          // swapped for a symlink after the batch validation above.
-          if (!(await pathExists(file.absolute))) {
+          const state = await inspectWithContext(inspectTarget, file.absolute);
+          if (!state.present) {
             continue;
           }
-          await assertDeletable(home, file.absolute);
+          if (installerEligible(rule, file, state.info, nowDate)) {
+            eligible.push(file);
+          }
+        }
+
+        let removed = 0;
+        let removedCount = 0;
+        for (const file of eligible) {
+          await beforeRemove(file.absolute, file);
+          await assertDeletable(home, path.dirname(file.absolute));
+          const state = await inspectWithContext(inspectTarget, file.absolute);
+          if (!state.present) {
+            continue;
+          }
+          if (!installerEligible(rule, file, state.info, nowDate)) {
+            continue;
+          }
           await remove(file.absolute, { force: true });
           removed += file.bytes;
+          removedCount += 1;
         }
         results.push({
           ...base,
           bytes: removed,
-          status: removed > 0 ? "removed" : "missing",
+          status: removedCount > 0 ? "removed" : "missing",
         });
         continue;
-      }
-
-      // Validate before a tool-aware command can touch anything, then again
-      // just before each recursive removal. Missing alternate paths are
-      // normal (a rule may list several install locations) and measure zero;
-      // do not turn them into a per-rule ENOENT. The second check narrows, but
-      // does not eliminate, the validation/deletion race documented in README.
-      for (const target of targets) {
-        if (!(await pathExists(target.absolute))) {
-          continue;
-        }
-        await assertDeletable(home, target.absolute);
       }
 
       if (rule.command) {
@@ -121,8 +211,11 @@ export async function clean({
           );
         }
       }
-      for (const target of targets) {
-        if (!(await pathExists(target.absolute))) {
+
+      for (const target of presentTargets) {
+        await beforeRemove(target.absolute, target);
+        const state = await inspectWithContext(inspectTarget, target.absolute);
+        if (!state.present) {
           continue;
         }
         await assertDeletable(home, target.absolute);

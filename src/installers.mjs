@@ -1,4 +1,4 @@
-import { readdir, stat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import { resolveRulePath } from "./guard.mjs";
 
@@ -12,7 +12,7 @@ export async function findInstallers({
   home,
   rule,
   now = new Date(),
-  fileSystem = { readdir, stat },
+  fileSystem = { readdir, lstat },
 }) {
   const directory = resolveRulePath(home, rule.paths[0]);
   const extensions = (rule.extensions ?? []).map((value) => value.toLowerCase());
@@ -21,8 +21,13 @@ export async function findInstallers({
   let entries;
   try {
     entries = await fileSystem.readdir(directory);
-  } catch {
-    return [];
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+      return [];
+    }
+    throw new Error(
+      `could not read installer directory ${directory}: ${error?.code ?? error?.message ?? "unknown error"}`
+    );
   }
 
   const matches = [];
@@ -34,11 +39,17 @@ export async function findInstallers({
     const absolute = path.join(directory, name);
     let info;
     try {
-      info = await fileSystem.stat(absolute);
-    } catch {
-      continue;
+      info = await fileSystem.lstat(absolute);
+    } catch (error) {
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+        continue;
+      }
+      throw new Error(
+        `could not inspect installer ${absolute}: ${error?.code ?? error?.message ?? "unknown error"}`
+      );
     }
-    if (!info.isFile()) {
+    // lstat, not stat: a final symlink is not an installer we can safely unlink.
+    if (!info.isFile() || info.isSymbolicLink()) {
       continue;
     }
     const ageMs = now.getTime() - info.mtimeMs;
@@ -49,6 +60,9 @@ export async function findInstallers({
       absolute,
       relative: path.posix.join(rule.paths[0], name),
       bytes: info.size,
+      mtimeMs: info.mtimeMs,
+      dev: info.dev,
+      ino: info.ino,
       ageDays: Math.floor(ageMs / DAY_MS),
     });
   }

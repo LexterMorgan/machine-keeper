@@ -72,14 +72,21 @@ test("shipped user-files rules are opt-in and app-guarded where needed", () => {
   );
 });
 
-test("command rules are limited to commands reviewed as target-scoped", () => {
+test("shipped rules only use target-scoped deletion and installer discovery", () => {
   const { rules } = loadRules({ file: DEFAULT_RULES });
   const commands = rules
     .filter((rule) => rule.kind === "command")
-    .map((rule) => rule.id)
-    .sort();
+    .map((rule) => rule.id);
 
-  assert.deepEqual(commands, ["go-cache", "npm-cache", "pip-cache", "pnpm-store", "uv-cache"]);
+  // Tool-aware cleanup can be redirected by ambient config. Shipped caches
+  // are deleted at the exact paths they preview instead.
+  assert.deepEqual(commands, []);
+  for (const id of ["npm-cache", "uv-cache", "pip-cache", "pnpm-store", "go-cache"]) {
+    const rule = rules.find((entry) => entry.id === id);
+    assert.equal(rule.kind, "delete", `${id} must delete only declared targets`);
+    assert.equal(rule.command, undefined);
+  }
+
   const brew = rules.find((rule) => rule.id === "brew-cleanup");
   assert.equal(brew.kind, "delete");
   assert.equal(brew.command, undefined);

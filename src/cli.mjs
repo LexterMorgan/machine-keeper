@@ -173,6 +173,15 @@ function printReport(report, out) {
   }
   lines.push("");
 
+  const errors = report.rows.filter((row) => row.error);
+  if (errors.length > 0) {
+    lines.push("Unreadable rules (not counted):");
+    for (const row of errors) {
+      lines.push(`  ${pad(row.id, 22)}${row.error}`);
+    }
+    lines.push("");
+  }
+
   const included = report.rows.filter((row) => !row.optIn && row.bytes > 0);
   const blocked = included.filter((row) => row.appRunning);
   const ready = included.filter((row) => !row.appRunning);

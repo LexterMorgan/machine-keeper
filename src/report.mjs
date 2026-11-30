@@ -28,18 +28,26 @@ export async function buildReport({
 
   const rows = [];
   for (const rule of rules) {
-    const running = rule.app ? await appRunning(rule.app, { runCmd }) : false;
+    let running = false;
     let bytes = 0;
     let files = 0;
+    let error;
 
-    if (rule.kind === "installers") {
-      const found = await findInstallers({ home, rule, now: now() });
-      bytes = found.reduce((sum, file) => sum + file.bytes, 0);
-      files = found.length;
-    } else {
-      const measured = await measureRule(home, rule, { runCmd });
-      bytes = measured.totalBytes;
-      files = measured.parts.length;
+    try {
+      running = rule.app ? await appRunning(rule.app, { runCmd }) : false;
+      if (rule.kind === "installers") {
+        const found = await findInstallers({ home, rule, now: now() });
+        bytes = found.reduce((sum, file) => sum + file.bytes, 0);
+        files = found.length;
+      } else {
+        const measured = await measureRule(home, rule, { runCmd });
+        bytes = measured.totalBytes;
+        files = measured.parts.length;
+      }
+    } catch (failure) {
+      // A report is read-only. Surface a per-row failure rather than aborting
+      // every other rule or silently turning an unverifiable target into zero.
+      error = failure.message;
     }
 
     rows.push({
@@ -52,6 +60,7 @@ export async function buildReport({
       reclaim: rule.reclaim ?? "",
       bytes,
       files,
+      ...(error ? { error } : {}),
     });
   }
 

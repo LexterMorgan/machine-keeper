@@ -140,11 +140,11 @@ This is a deletion tool, so the boring parts are the design:
 - **Running apps are skipped.** A Spotify or Brave cache is not deleted while the app holds it.
 - **Opt-in for anything with user value.** Uninstalled-app residue, model caches, Maven's local repository, and old installers are excluded unless `--include-opt-in` is passed. Downloads is scanned at the top level only.
 - **Protected paths, checked twice.** Registry validation rejects Documents, Desktop, Pictures, Projects, `.ssh`, `Library/Containers`, and similar. Immediately before a command or removal, cleanup resolves `realpath` for the actual home and target: a target that contains a protected directory, a symlinked parent into protected data, or a path that escapes home is refused. Unverifiable targets fail closed. This applies per installer file as well as recursive cache targets.
-- **Commands fail closed.** A command rule that exits non-zero aborts that rule; the tool does not fall back to `rm -rf`. The shipped commands were reviewed as target-scoped; Homebrew is now a plain cache deletion instead of `brew cleanup`, which reaches installed versions beyond its declared target. Commands run with the current tool environment, so custom cache variables or config can redirect a tool outside its declared path; the default configurations were reviewed, but a custom environment is outside the allowlist guarantee.
+- **Shipped caches delete only their declared paths.** `npm`, `uv`, `pip`, `pnpm`, and Go caches are now removed directly at the paths shown by the preview, instead of invoking tools that could read ambient HOME or custom cache configuration. `pnpm store` is now a full store-cache deletion (not a selective prune); its title and reclaim copy disclose the broader re-download/reinstall effect. Custom command rules still fail closed: a non-zero command aborts that rule and never falls back to `rm -rf`; dry runs never invoke them.
 - **No `sudo`, ever.** Everything lives under your home directory. Anything needing root is out of scope.
 - **No network.** The tool never phones home, never uploads a report.
 
-The only permanent loss is what the rule says: rebuildable caches, and — when you opt in — residue and installers. There is a small TOCTOU window between the final realpath check and the filesystem call or command. Node's recursive `rm` has no directory-fd/no-follow mode, so a hostile process that swaps a validated path for a symlink in that window is not defeated; the tool assumes no concurrent attacker with write access to the same home. Commands may also have effects within their tool's own model; only the reviewed commands above are shipped.
+The only permanent loss is what the rule says: rebuildable caches, and — when you opt in — residue and installers. There is a small TOCTOU window between the final realpath check and the filesystem call or command. Node's recursive `rm` has no directory-fd/no-follow mode, so a hostile process that swaps a validated path for a symlink in that window is not defeated; the tool assumes no concurrent attacker with write access to the same home. Installer removal has the same final-entry race: it checks the containing directory and `lstat`s the regular file, then unlinks; a swap after that check is not atomic. Custom command rules can have effects within their tool's own model.
 
 **Explore** has its own matching race: its last `lstat` identity check and the native Trash call are separate operations. It rechecks canonical home/root/parent, type, identity, size, and mtime immediately before each move, but cannot make the move atomic with that check. It never permanently deletes.
 
@@ -157,15 +157,15 @@ unusual paths or extra tools.
 
 | Rule | Default | What it removes |
 |---|---|---|
-| `npm-cache` | on | `~/.npm/_cacache` via `npm cache clean --force` |
+| `npm-cache` | on | `~/.npm/_cacache` directly |
 | `npx-cache` | on | `~/.npm/_npx` |
-| `uv-cache` | on | `~/.cache/uv` or `~/Library/Caches/uv` via `uv cache clean` |
-| `pip-cache` | on | `~/Library/Caches/pip` via `pip cache purge` |
-| `pnpm-store` | on | prunes `~/Library/pnpm/store` |
+| `uv-cache` | on | `~/.cache/uv` or `~/Library/Caches/uv` directly |
+| `pip-cache` | on | `~/Library/Caches/pip` directly |
+| `pnpm-store` | on | `~/Library/pnpm/store` directly; packages may re-download/reinstall |
 | `yarn-cache` | on | Yarn 1 and Berry caches |
 | `bun-cache` | on | `~/.bun/install/cache` |
 | `deno-cache` | on | Deno module cache |
-| `go-cache` | on | Go build cache and module cache (`go clean -modcache`) |
+| `go-cache` | on | Go build cache and module cache directly |
 | `cargo-cache` | on | Cargo registry and git caches |
 | `gradle-cache` | on | Gradle caches and wrapper distributions |
 | `maven-cache` | opt-in | `~/.m2/repository`; may hold unpublished locally installed artifacts Maven cannot re-download |
