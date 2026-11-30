@@ -38,6 +38,24 @@ struct MkBarApp: App {
         }
         .defaultSize(width: 880, height: 700)
         .defaultLaunchBehavior(.suppressed)
+
+        Window("Scan My Mac", id: "scan") {
+            ScanView(
+                report: store.report,
+                cleanupRuleTargets: ScanRuleCatalog.cleanupTargets()
+            ) { ruleIDs, includeOptIn in
+                guard let result = await store.cleanSelected(
+                    ruleIDs: ruleIDs,
+                    includeOptIn: includeOptIn
+                ) else {
+                    throw ScanWindowError.noCleanupResult
+                }
+                return result
+            }
+        }
+        .defaultSize(width: 1180, height: 800)
+        // Whole-Mac scans are user-triggered; nothing starts at launch.
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -123,5 +141,14 @@ private struct MenuBarLabel: View {
             return "Machine Keeper, disk space unavailable"
         }
         return "Machine Keeper"
+    }
+}
+
+
+private enum ScanWindowError: LocalizedError {
+    case noCleanupResult
+
+    var errorDescription: String? {
+        "The cleanup did not produce a result. Refresh the report and try again."
     }
 }

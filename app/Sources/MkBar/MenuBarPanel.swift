@@ -119,6 +119,10 @@ struct MenuBarPanel: View {
                 openExploreWindow()
             }
 
+            Button("Scan My Mac…") {
+                openScanWindow()
+            }
+
             Button("Settings…") {
                 openSettingsWindow()
             }
@@ -147,6 +151,11 @@ struct MenuBarPanel: View {
 
     private func openExploreWindow() {
         openWindow(id: "explore")
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func openScanWindow() {
+        openWindow(id: "scan")
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 

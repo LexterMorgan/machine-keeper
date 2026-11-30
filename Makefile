@@ -25,6 +25,7 @@ app:
 	cp app/.build/release/mkbar "$(BINARY)"
 	cp app/Info.plist "$(STAGED)/Contents/Info.plist"
 	cp policy.json "$(STAGED)/Contents/Resources/policy.json"
+	cp rules.default.json "$(STAGED)/Contents/Resources/rules.default.json"
 	cp -R bin src rules.default.json package.json LICENSE "$(CLI_DIR)/"
 	cp policy.json "$(CLI_DIR)/"
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" "$(STAGED)/Contents/Info.plist"

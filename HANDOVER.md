@@ -19,7 +19,7 @@ is enough, no Xcode.
 ## Status
 
 - Engine complete and working: `report`, `clean`, `startup`, `rules`,
-  `schedule`. 31 rules; 102 Node tests passing.
+  `schedule`. 31 rules; 102 Node tests passing; 31-rule CLI cleanup and Scan My Mac.
 - `mk report --json` and `mk clean --json` carry `schemaVersion: 1`;
   `test/report-json.test.mjs` pins the consumer contract. The pin is now the
   literal `1`, not just `JSON_SCHEMA_VERSION` echoing itself, and clean stdout
@@ -48,7 +48,7 @@ is enough, no Xcode.
   Trash-disabled. It shares `policy.json` with the CLI guard, adds `~/Library`
   as an Explore-only protected root, and never writes rules or feeds Clean Safe
   or the scheduled report.
-- 123 Swift tests passing (`swift test --package-path app`), written with Swift
+- 146 Swift tests passing (`swift test --package-path app`), written with Swift
   Testing because this machine's CommandLineTools has no XCTest.
 - CI covers the CLI matrix (macOS + Ubuntu, Node 20 and 22) and, separately,
   builds and tests the app on macOS.
@@ -68,7 +68,7 @@ Verify before changing anything:
 node --test test/*.test.mjs                  # must stay 102/102 or grow
 node bin/mk.mjs report             # real, read-only output
 node bin/mk.mjs clean              # dry run, nothing deleted
-swift test --package-path app      # must stay 123/123 or grow
+swift test --package-path app      # must stay 146/146 or grow
 make app                           # hand-built bundle; open dist/MachineKeeper.app
 ```
 

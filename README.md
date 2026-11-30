@@ -109,6 +109,29 @@ nor an external `mk` is found, the app shows the error and setup hint instead
 of crashing. See [app/README.md](app/README.md) for the architecture, state
 model, and design decisions.
 
+### Scan My Mac
+
+The menu-bar app also has a user-triggered **Scan My Mac** window. It scans the
+internal startup disk once, off the UI thread, starting only when you press
+Start Scan. It summarizes allocated bytes by category and folder, supports
+drill-down and size sorting, and keeps totals complete even though the browser
+shows at most 500 rows at a time. `/System/Volumes` is skipped so the APFS
+System and Data trees are not counted twice; external/network volumes,
+snapshots, virtual memory, device nodes, symlink loops, and duplicate hard
+links are excluded. Inaccessible paths and deliberate exclusions stay visible
+in the coverage summary. Sizes are estimates: APFS clones/sharing can make the
+reclaimable amount smaller than the allocated total.
+
+Deep Clean is review-first and starts with nothing selected. Cleanup rules use
+the same guarded `mk clean` path (opt-in, running-app, preview, and deletion
+checks); eligible personal files use the existing Explore native-Trash path.
+System files, applications, other users' data, protected/hidden/package paths,
+and unverifiable entries remain inspect-only. A personal file covered by a
+selected cleanup rule is not also moved to Trash. Confirmation lists exact
+rule ids and file paths, sizes, and whether each is deleted directly or moved
+to Trash. Whole-Mac results never enter rules, scheduled cleanup, or the
+automatic menu-bar report.
+
 ### Explore is separate from cleanup
 
 The menu-bar app's **Explore** window searches a folder inside your home for

@@ -118,6 +118,25 @@ The header reports when numbers were read, not how they compare.
   half-finished work is not rolled back. The app says a timed-out clean may be
   partial; re-run to finish.
 
+## Scan My Mac
+
+A separate user-triggered window, never started at launch and never part of
+`ReportStore` polling. `MacScanService` walks `/` once off-main, skips
+`/System/Volumes` (avoiding System/Data double counting), external/network
+mounts, snapshots, virtual memory, device nodes, and simulator runtime volumes;
+it never follows symlinks and counts duplicate `(dev, ino)` hard links once.
+It keeps every directory/file item for drill-down and exact totals, while the
+UI displays 500 rows at a time. Inaccessible and excluded paths remain in the
+coverage summary; status is complete, partial, or cancelled.
+
+Deep Clean has three groups: cleanup rules, eligible personal files, and
+inspect-only entries. Rule actions go through `ReportStore.cleanSelected` to
+the guarded CLI; personal files go through `ExploreTrashService`. Selections
+start empty, confirmation freezes exact ids/paths/sizes and mechanisms, and
+overlap between a selected rule and a personal path is excluded before Trash.
+No whole-disk result becomes a rule or scheduled target. Scans are metadata-only
+and never use sudo or change permissions.
+
 ## Explore
 
 Explore answers a different question: "what is in this folder?" It is not a
@@ -214,7 +233,7 @@ formatting), `MkBar` (app and views), and `MkBarCoreTests`. Swift 6, macOS 15.
 - `make app-run` launches the bundle's binary from the terminal; `MK_NODE` and
   `MK_BIN` are inherited for development overrides. A Finder launch uses the
   bundled CLI and launchd's minimal environment.
-- `make app-test`, or `swift test --package-path app` (**123 tests**). Swift
+- `make app-test`, or `swift test --package-path app` (**146 tests**). Swift
   Testing, because this toolchain ships no XCTest. Core tests use the fixture
   report and a recording fake runner; no real `mk` or cache is touched.
 - When the JSON changes, the fixture and the root README's contract change

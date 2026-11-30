@@ -170,15 +170,69 @@ final class ReportStore {
         await runClean(ids: ids, includeOptIn: true)
     }
 
+    /// Cleans an explicit set of rule ids selected by Scan My Mac.
+    ///
+    /// Every id must exist in the current report. If any selected row is
+    /// opt-in, the caller must explicitly set `includeOptIn`; the CLI guard
+    /// still re-validates the ids and running apps at deletion time.
+    @discardableResult
+    func cleanSelected(ruleIDs: [String], includeOptIn: Bool) async -> CleanResult? {
+        guard !isCleaning else { return nil }
+
+        var seen = Set<String>()
+        let ids = ruleIDs.compactMap { raw -> String? in
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, seen.insert(id).inserted else { return nil }
+            return id
+        }
+        guard !ids.isEmpty else {
+            clearCleanOutcome()
+            cleanError = "No cleanup rules were selected."
+            return nil
+        }
+        guard let report else {
+            clearCleanOutcome()
+            cleanError = "Refresh before cleaning selected rules."
+            return nil
+        }
+
+        // `Report.rows` already contains opt-in rows; `optInRows` is a
+        // filtered subset. Deduplicate so a report with opt-in rules cannot
+        // trap on duplicate ids.
+        var byID: [String: RuleRow] = [:]
+        for row in report.rows {
+            byID[row.id] = row
+        }
+        for row in report.optInRows {
+            byID[row.id] = row
+        }
+        guard ids.allSatisfy({ byID[$0] != nil }) else {
+            clearCleanOutcome()
+            cleanError = "Only rules in the current report can be cleaned. Refresh and try again."
+            return nil
+        }
+        let hasOptIn = ids.contains { byID[$0]?.optIn == true }
+        guard !hasOptIn || includeOptIn else {
+            clearCleanOutcome()
+            cleanError = "Those rules are opt-in. Confirm them explicitly before cleaning."
+            return nil
+        }
+
+        return await runClean(ids: ids, includeOptIn: includeOptIn)
+    }
+
     /// The shared tail of a clean: one in-flight flag, the same outcome
     /// rendering, and a post-clean read that polling cannot replace.
-    private func runClean(ids: [String], includeOptIn: Bool) async {
+    @discardableResult
+    private func runClean(ids: [String], includeOptIn: Bool) async -> CleanResult? {
         isCleaning = true
         clearCleanOutcome()
         cleanError = nil
 
+        var cleanResult: CleanResult?
         do {
             let result = try await service.clean(ruleIDs: ids, includeOptIn: includeOptIn)
+            cleanResult = result
             applyCleanOutcome(result)
             dismissPreview()
         } catch {
@@ -189,6 +243,7 @@ final class ReportStore {
         // the refresh preserves the outcome this operation just recorded.
         await refreshAfterClean()
         isCleaning = false
+        return cleanResult
     }
 
     // MARK: - Report loading
